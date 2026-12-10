@@ -241,7 +241,7 @@ static NSDictionary *statusSnapshot(void) {
         // has actually rewritten at least one fix sent to a client since it started.
         @"delivery_hook": @(deliveryHook),
         @"deliveries_rewritten": @(delivered),
-        @"delivering": @(serving && delivered > 0),
+        @"delivering": @((BOOL)(serving && delivered > 0)),
         @"has_coordinate": @(hasCoord),
         @"latitude": @(lat),
         @"longitude": @(lon),
@@ -270,7 +270,9 @@ static int commandStatus(NSArray<NSString *> *args) {
         printf("  delivery hook:   %s\n", (st & GS_STATUS_DELIVERY_HOOK) ? "installed" : "MISSING");
         unsigned delivered = (unsigned)((st >> GS_STATUS_COUNT_SHIFT) & GS_STATUS_COUNT_MASK);
         printf("  client deliveries rewritten: %u%s\n", delivered,
-               delivered == 0xFFFF ? "+" : (delivered == 0 ? " (none yet - no client has asked for a fix, or rewrite not taking)" : ""));
+               delivered == 0xFFFF ? "+"
+               : !(st & GS_STATUS_ENABLED) ? " (spoofing disabled)"
+               : delivered == 0 ? " (none yet - no client has asked for a fix, or rewrite not taking)" : "");
 
         // Assert locationd is serving the coordinate we configured: compare the
         // fingerprint the daemon reported against the one from the plist.
