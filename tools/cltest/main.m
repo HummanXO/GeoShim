@@ -4,6 +4,25 @@
 // only when it lies within 1 km of the expected (i.e. spoofed) point.
 #import <Foundation/Foundation.h>
 #import <CoreLocation/CoreLocation.h>
+#import <objc/runtime.h>
+
+// --trace: count which CLLocation initialisers build incoming fixes in THIS
+// process, to learn the client transport on this iOS version.
+static IMP gOrigInitCoder;
+static int gCoderInits;
+static id tr_initWithCoder(id self, SEL _cmd, NSCoder *c) {
+    gCoderInits++;
+    if (gCoderInits <= 2) printf("trace: -[CLLocation initWithCoder:] coder=%s\n", class_getName([c class]));
+    return ((id (*)(id, SEL, NSCoder *))gOrigInitCoder)(self, _cmd, c);
+}
+static void tr_dumpInits(Class c) {
+    unsigned n = 0; Method *ms = class_copyMethodList(c, &n);
+    printf("trace: %s init methods:", class_getName(c));
+    for (unsigned i = 0; i < n; i++) { const char *nm = sel_getName(method_getName(ms[i]));
+        if (!strncmp(nm, "init", 4)) printf(" %s", nm); }
+    printf("\n"); free(ms);
+}
+static BOOL gTrace;
 
 // Private: lets an entitled, bundle-less tool register with locationd under a
 // system LocationBundle's identity (needs com.apple.locationd.effective_bundle).
@@ -22,6 +41,11 @@
 - (void)locationManager:(CLLocationManager *)m didUpdateLocations:(NSArray<CLLocation *> *)locs {
     for (CLLocation *l in locs) {
         self.n++;
+        if (gTrace && self.n == 3) {
+            NSArray *st = [NSThread callStackSymbols];
+            for (NSUInteger i = 0; i < st.count && i < 25; i++) printf("trace-stack: %s\n", [st[i] UTF8String]);
+            printf("trace: class=%s coderInits=%d\n", class_getName([l class]), gCoderInits);
+        }
         double age = -[l.timestamp timeIntervalSinceNow];
         BOOL sim = NO, acc = NO;
         CLLocationSourceInformation *si = l.sourceInformation;  // deployment target is 15.0
@@ -47,11 +71,18 @@ int main(int argc, char **argv) {
         double secs = 20; CLLocation *expect = nil; NSString *bundle = nil;
         for (int i = 1; i < argc; i++) {
             if (!strcmp(argv[i], "--seconds") && i + 1 < argc) secs = atof(argv[++i]);
+            else if (!strcmp(argv[i], "--trace")) gTrace = YES;
             else if (!strcmp(argv[i], "--bundle") && i + 1 < argc) bundle = @(argv[++i]);
             else if (!strcmp(argv[i], "--expect") && i + 1 < argc) {
                 double la, lo; if (sscanf(argv[++i], "%lf,%lf", &la, &lo) == 2)
                     expect = [[CLLocation alloc] initWithLatitude:la longitude:lo];
             }
+        }
+        if (gTrace) {
+            tr_dumpInits([CLLocation class]);
+            Class li = objc_getClass("CLLocationInternal"); if (li) tr_dumpInits(li);
+            Method m = class_getInstanceMethod([CLLocation class], @selector(initWithCoder:));
+            gOrigInitCoder = method_setImplementation(m, (IMP)tr_initWithCoder);
         }
         printf("servicesEnabled=%d\n", [CLLocationManager locationServicesEnabled]);
         T *t = [T new]; t.expect = expect;
