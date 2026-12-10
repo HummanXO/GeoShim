@@ -18,11 +18,11 @@
         self.n++;
         double age = -[l.timestamp timeIntervalSinceNow];
         BOOL sim = NO, acc = NO;
-        if (@available(iOS 15.0, *)) { CLLocationSourceInformation *si = l.sourceInformation;
-            if (si) { sim = si.isSimulatedBySoftware; acc = si.isProducedByAccessory; } }
+        CLLocationSourceInformation *si = l.sourceInformation;  // deployment target is 15.0
+        if (si) { sim = si.isSimulatedBySoftware; acc = si.isProducedByAccessory; }
         printf("fix#%d valid=%d hacc=%.0f age=%.1fs simulated=%d accessory=%d srcinfo=%s",
                self.n, CLLocationCoordinate2DIsValid(l.coordinate), l.horizontalAccuracy, age,
-               sim, acc, (@available(iOS 15.0, *)) && l.sourceInformation ? "yes" : "nil");
+               sim, acc, si ? "yes" : "nil");
         if (self.expect) {
             double d = [l distanceFromLocation:self.expect];
             printf(" dist_to_expected_m=%.0f", d);
