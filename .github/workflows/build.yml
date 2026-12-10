@@ -80,7 +80,7 @@ jobs:
         run: |
           cd tools/cltest
           gmake THEOS_PACKAGE_SCHEME=roothide TARGET=iphone:clang:16.5:15.0 FINALPACKAGE=1
-          find .theos -name cltest -type f -perm -u+x -exec cp {} ../../packages/cltest \;
+          cp "$(find .theos/obj -name cltest -type f -not -path "*dSYM*" -not -path "*/arm64/*" | head -1)" ../../packages/cltest
           ldid -e ../../packages/cltest
 
       - name: Upload DEB
