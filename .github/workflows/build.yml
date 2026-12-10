@@ -29,9 +29,27 @@ jobs:
           mkdir -p "$THEOS/sdks"
           cp -R /tmp/sdks/iPhoneOS16.5.sdk "$THEOS/sdks/"
 
+      - name: Build RootHide libraries
+        run: |
+          set -euxo pipefail
+          mkdir -p "$THEOS/lib/iphone/roothide" "$THEOS/include"
+          git clone --recursive https://github.com/roothide/libSandy.git "$RUNNER_TEMP/libSandy"
+          (
+            cd "$RUNNER_TEMP/libSandy"
+            gmake all FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide ONLY_LIBRARY=1 ARCHS=arm64
+            cp -v .theos/obj/libsandy.dylib "$THEOS/lib/iphone/roothide/"
+            cp -v libSandy.h "$THEOS/include/"
+          )
+          git clone --recursive https://github.com/roothide/AltList.git "$RUNNER_TEMP/AltList"
+          (
+            cd "$RUNNER_TEMP/AltList"
+            gmake all FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide ARCHS=arm64
+            cp -Rv .theos/obj/AltList.framework "$THEOS/lib/iphone/roothide/"
+          )
+
       - name: Build GeoShim
         run: |
-          gmake package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
+          gmake package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide TARGET=iphone:clang:16.5:15.0
 
       - name: Upload DEB
         uses: actions/upload-artifact@v4
