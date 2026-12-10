@@ -17,7 +17,13 @@ static void tr_logDec(const char *how, NSString *key, id v) {
         id e = [v firstObject]; if (e) printf(" first=%s", class_getName([e class]));
         if ([e isKindOfClass:[NSData class]]) printf(" len=%lu", (unsigned long)[e length]); }
     if ([v isKindOfClass:[NSDictionary class]]) { printf(" keys=");
-        for (id k in v) printf("%s,", [[k description] UTF8String]); }
+        for (id k in v) { id x = v[k]; printf("%s:%s", [[k description] UTF8String], class_getName([x class]));
+            if ([x isKindOfClass:[NSData class]]) printf("(len=%lu)", (unsigned long)[x length]);
+            if ([x isKindOfClass:[NSArray class]] && [x count]) { id e = [x firstObject];
+                printf("(n=%lu first=%s", (unsigned long)[x count], class_getName([e class]));
+                if ([e isKindOfClass:[NSData class]]) printf(" len=%lu", (unsigned long)[e length]);
+                printf(")"); }
+            printf(","); } }
     printf("\n"); fflush(stdout);
 }
 static id tr_decCls(id self, SEL _cmd, Class c, NSString *k) {
