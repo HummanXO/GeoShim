@@ -3,11 +3,14 @@ name: Build GeoShim RootHide
 on:
   workflow_dispatch:
   push:
-    branches: [master]
+    branches: [master, 'fix/**']
 
 jobs:
   build:
     runs-on: macos-latest
+    strategy:
+      matrix:
+        variant: [release, debug]
 
     steps:
       - name: Checkout
@@ -53,11 +56,28 @@ jobs:
 
       - name: Build GeoShim
         run: |
-          gmake package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide TARGET=iphone:clang:16.5:15.0
+          if [ "${{ matrix.variant }}" = release ]; then
+            gmake package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide TARGET=iphone:clang:16.5:15.0
+          else
+            gmake package GEOSHIM_DEBUG=1 THEOS_PACKAGE_SCHEME=roothide TARGET=iphone:clang:16.5:15.0
+          fi
+
+      - name: Verify Mach-O slices
+        run: |
+          set -euxo pipefail
+          deb="$(ls packages/*.deb | head -1)"
+          rm -rf "$RUNNER_TEMP/chk" && dpkg-deb -x "$deb" "$RUNNER_TEMP/chk"
+          dylib="$RUNNER_TEMP/chk/Library/MobileSubstrate/DynamicLibraries/GeoShim.dylib"
+          lipo -info "$dylib"
+          # locationd (and every other system daemon) is an arm64e process on
+          # A12+; dyld refuses to map an arm64-only image into it.
+          lipo "$dylib" -verify_arch arm64e
+          lipo "$dylib" -verify_arch arm64
+          otool -L "$dylib"
 
       - name: Upload DEB
         uses: actions/upload-artifact@v4
         with:
-          name: GeoShim-RootHide
+          name: GeoShim-RootHide-${{ matrix.variant }}
           path: packages/*.deb
           if-no-files-found: error
