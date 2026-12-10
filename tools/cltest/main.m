@@ -9,7 +9,9 @@
 // --trace: count which CLLocation initialisers build incoming fixes in THIS
 // process, to learn the client transport on this iOS version.
 static IMP gOrigDecCls, gOrigDecClss, gOrigDecKey; static int gDecLogs; static BOOL gDecOn;
+static NSData *gLastLocData;
 static void tr_logDec(const char *how, NSString *key, id v) {
+    if ([v isKindOfClass:[NSDictionary class]] && [v[@"Locations"] isKindOfClass:[NSData class]]) gLastLocData = v[@"Locations"];
     if (!gDecOn || gDecLogs++ >= 40) return;
     printf("trace: unarchive %s key=%s -> %s", how, key.UTF8String, class_getName([v class]));
     if ([v isKindOfClass:[NSData class]]) printf(" len=%lu", (unsigned long)[v length]);
@@ -98,6 +100,22 @@ static id tr_payload(id self, SEL _cmd) {
             NSArray *st = [NSThread callStackSymbols];
             for (NSUInteger i = 0; i < st.count && i < 25; i++) printf("trace-stack: %s\n", [st[i] UTF8String]);
             printf("trace: class=%s coderInits=%d\n", class_getName([l class]), gCoderInits);
+            NSData *d = gLastLocData; const uint8_t *b = d.bytes;
+            struct { const char *n; double v; } f[] = {
+                {"lat", l.coordinate.latitude}, {"lon", l.coordinate.longitude}, {"hacc", l.horizontalAccuracy},
+                {"alt", l.altitude}, {"vacc", l.verticalAccuracy}, {"speed", l.speed}, {"course", l.course},
+                {"ts", l.timestamp.timeIntervalSinceReferenceDate}, {"ellAlt", l.ellipsoidalAltitude} };
+            printf("trace: struct len=%lu fields:", (unsigned long)d.length);
+            for (unsigned k = 0; k < sizeof f / sizeof f[0]; k++)
+                for (NSUInteger o = 0; o + 8 <= d.length; o += 4) { double x; memcpy(&x, b + o, 8);
+                    if (x == f[k].v) printf(" %s@%lu", f[k].n, (unsigned long)o); }
+            // near-equal doubles to lat/lon (e.g. a raw coordinate copy), offsets only
+            for (NSUInteger o = 0; o + 8 <= d.length; o += 4) { double x; memcpy(&x, b + o, 8);
+                if (x != l.coordinate.latitude && fabs(x - l.coordinate.latitude) < 0.01) printf(" ~lat@%lu", (unsigned long)o);
+                if (x != l.coordinate.longitude && fabs(x - l.coordinate.longitude) < 0.01) printf(" ~lon@%lu", (unsigned long)o); }
+            for (NSUInteger o = 0; o + 4 <= d.length; o += 4) { int32_t iv; memcpy(&iv, b + o, 4);
+                if (iv == (int32_t)l.floor.level && l.floor) printf(" floor@%lu", (unsigned long)o); }
+            printf("\n");
         }
         double age = -[l.timestamp timeIntervalSinceNow];
         BOOL sim = NO, acc = NO;
