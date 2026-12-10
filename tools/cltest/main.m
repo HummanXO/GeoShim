@@ -41,7 +41,7 @@ static void tr_dumpInits(Class c) {
     printf("\n"); free(ms);
 }
 static BOOL gTrace;
-static void tr_dumpAll(const char *cn) {
+__attribute__((unused)) static void tr_dumpAll(const char *cn) {
     Class c = objc_getClass(cn); if (!c) { printf("trace: no class %s\n", cn); return; }
     for (int meta = 0; meta < 2; meta++) {
         unsigned n = 0; Method *ms = class_copyMethodList(meta ? object_getClass(c) : c, &n);
