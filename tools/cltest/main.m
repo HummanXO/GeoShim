@@ -8,6 +8,24 @@
 
 // --trace: count which CLLocation initialisers build incoming fixes in THIS
 // process, to learn the client transport on this iOS version.
+static IMP gOrigDecCls, gOrigDecClss, gOrigDecKey; static int gDecLogs; static BOOL gDecOn;
+static void tr_logDec(const char *how, NSString *key, id v) {
+    if (!gDecOn || gDecLogs++ >= 40) return;
+    printf("trace: unarchive %s key=%s -> %s", how, key.UTF8String, class_getName([v class]));
+    if ([v isKindOfClass:[NSData class]]) printf(" len=%lu", (unsigned long)[v length]);
+    if ([v isKindOfClass:[NSArray class]]) { printf(" n=%lu", (unsigned long)[v count]);
+        id e = [v firstObject]; if (e) printf(" first=%s", class_getName([e class]));
+        if ([e isKindOfClass:[NSData class]]) printf(" len=%lu", (unsigned long)[e length]); }
+    if ([v isKindOfClass:[NSDictionary class]]) { printf(" keys=");
+        for (id k in v) printf("%s,", [[k description] UTF8String]); }
+    printf("\n"); fflush(stdout);
+}
+static id tr_decCls(id self, SEL _cmd, Class c, NSString *k) {
+    id v = ((id (*)(id, SEL, Class, NSString *))gOrigDecCls)(self, _cmd, c, k); tr_logDec("ofClass", k, v); return v; }
+static id tr_decClss(id self, SEL _cmd, NSSet *c, NSString *k) {
+    id v = ((id (*)(id, SEL, NSSet *, NSString *))gOrigDecClss)(self, _cmd, c, k); tr_logDec("ofClasses", k, v); return v; }
+static id tr_decKey(id self, SEL _cmd, NSString *k) {
+    id v = ((id (*)(id, SEL, NSString *))gOrigDecKey)(self, _cmd, k); tr_logDec("forKey", k, v); return v; }
 static IMP gOrigInitCoder;
 static int gCoderInits;
 static id tr_initWithCoder(id self, SEL _cmd, NSCoder *c) {
@@ -110,7 +128,10 @@ int main(int argc, char **argv) {
         if (gTrace) {
             tr_dumpInits([CLLocation class]);
             Class li = objc_getClass("CLLocationInternal"); if (li) tr_dumpInits(li);
-            tr_dumpAll("CLConnectionMessage");
+            Class ku = [NSKeyedUnarchiver class];
+            gOrigDecCls = method_setImplementation(class_getInstanceMethod(ku, @selector(decodeObjectOfClass:forKey:)), (IMP)tr_decCls);
+            gOrigDecClss = method_setImplementation(class_getInstanceMethod(ku, @selector(decodeObjectOfClasses:forKey:)), (IMP)tr_decClss);
+            gOrigDecKey = method_setImplementation(class_getInstanceMethod(ku, @selector(decodeObjectForKey:)), (IMP)tr_decKey);
             Class cm = objc_getClass("CLConnectionMessage");
             Method pm = cm ? class_getInstanceMethod(cm, sel_registerName("payload")) : NULL;
             if (pm) gOrigPayload = method_setImplementation(pm, (IMP)tr_payload);
@@ -124,6 +145,7 @@ int main(int argc, char **argv) {
         t.m.delegate = t;
         t.m.desiredAccuracy = kCLLocationAccuracyBest;
         [t.m startUpdatingLocation];
+        gDecOn = gTrace;
         [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:secs]];
         [t.m stopUpdatingLocation];
         printf("done fixes=%d\n", t.n);
