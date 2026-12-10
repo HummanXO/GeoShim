@@ -23,6 +23,35 @@ static void tr_dumpInits(Class c) {
     printf("\n"); free(ms);
 }
 static BOOL gTrace;
+static void tr_dumpAll(const char *cn) {
+    Class c = objc_getClass(cn); if (!c) { printf("trace: no class %s\n", cn); return; }
+    for (int meta = 0; meta < 2; meta++) {
+        unsigned n = 0; Method *ms = class_copyMethodList(meta ? object_getClass(c) : c, &n);
+        printf("trace: %s %s methods:", cn, meta ? "class" : "instance");
+        for (unsigned i = 0; i < n; i++) printf(" %s(%s)", sel_getName(method_getName(ms[i])), method_getTypeEncoding(ms[i]));
+        printf("\n"); free(ms);
+    }
+}
+// Log every payload object the client pulls out of a CLConnectionMessage:
+// key, class, and for NSData its length - never the content.
+static IMP gOrigPayload; static int gPayloadLogs;
+static id tr_payload(id self, SEL _cmd) {
+    id p = ((id (*)(id, SEL))gOrigPayload)(self, _cmd);
+    if (gPayloadLogs++ < 6) {
+        NSString *nm = [self respondsToSelector:@selector(name)] ? [self performSelector:@selector(name)] : @"?";
+        printf("trace: msg %s payload=%s", nm.UTF8String, class_getName([p class]));
+        if ([p isKindOfClass:[NSDictionary class]]) for (id k in p) {
+            id v = p[k]; printf(" [%s:%s", [[k description] UTF8String], class_getName([v class]));
+            if ([v isKindOfClass:[NSData class]]) printf(" len=%lu", (unsigned long)[v length]);
+            if ([v isKindOfClass:[NSArray class]]) { printf(" n=%lu", (unsigned long)[v count]);
+                if ([v count]) { id e = [v firstObject]; printf(" first=%s", class_getName([e class]));
+                    if ([e isKindOfClass:[NSData class]]) printf(" len=%lu", (unsigned long)[e length]); } }
+            printf("]");
+        }
+        printf("\n"); fflush(stdout);
+    }
+    return p;
+}
 
 // Private: lets an entitled, bundle-less tool register with locationd under a
 // system LocationBundle's identity (needs com.apple.locationd.effective_bundle).
@@ -81,6 +110,11 @@ int main(int argc, char **argv) {
         if (gTrace) {
             tr_dumpInits([CLLocation class]);
             Class li = objc_getClass("CLLocationInternal"); if (li) tr_dumpInits(li);
+            tr_dumpAll("CLConnectionMessage");
+            Class cm = objc_getClass("CLConnectionMessage");
+            Method pm = cm ? class_getInstanceMethod(cm, sel_registerName("payload")) : NULL;
+            if (pm) gOrigPayload = method_setImplementation(pm, (IMP)tr_payload);
+            else printf("trace: CLConnectionMessage has no -payload\n");
             Method m = class_getInstanceMethod([CLLocation class], @selector(initWithCoder:));
             gOrigInitCoder = method_setImplementation(m, (IMP)tr_initWithCoder);
         }
