@@ -75,9 +75,19 @@ jobs:
           lipo "$dylib" -verify_arch arm64
           otool -L "$dylib"
 
+      - name: Build cltest (verification client)
+        if: matrix.variant == 'debug'
+        run: |
+          cd tools/cltest
+          gmake THEOS_PACKAGE_SCHEME=roothide TARGET=iphone:clang:16.5:15.0 FINALPACKAGE=1
+          find .theos -name cltest -type f -perm -u+x -exec cp {} ../../packages/cltest \;
+          ldid -e ../../packages/cltest
+
       - name: Upload DEB
         uses: actions/upload-artifact@v4
         with:
           name: GeoShim-RootHide-${{ matrix.variant }}
-          path: packages/*.deb
+          path: |
+            packages/*.deb
+            packages/cltest
           if-no-files-found: error
