@@ -29,23 +29,27 @@ jobs:
           mkdir -p "$THEOS/sdks"
           cp -R /tmp/sdks/iPhoneOS16.5.sdk "$THEOS/sdks/"
 
-      - name: Build RootHide libraries
+      - name: Stage official RootHide libraries
         run: |
           set -euxo pipefail
-          mkdir -p "$THEOS/lib/iphone/roothide" "$THEOS/include"
-          git clone --recursive https://github.com/roothide/libSandy.git "$RUNNER_TEMP/libSandy"
-          (
-            cd "$RUNNER_TEMP/libSandy"
-            gmake all FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide ONLY_LIBRARY=1 ARCHS=arm64
-            cp -v .theos/obj/libsandy.dylib "$THEOS/lib/iphone/roothide/"
-            cp -v libSandy.h "$THEOS/include/"
-          )
-          git clone --recursive https://github.com/roothide/AltList.git "$RUNNER_TEMP/AltList"
-          (
-            cd "$RUNNER_TEMP/AltList"
-            gmake all FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide ARCHS=arm64
-            cp -Rv .theos/obj/AltList.framework "$THEOS/lib/iphone/roothide/"
-          )
+          mkdir -p "$THEOS/lib/iphone/roothide" "$RUNNER_TEMP/roothide-deps"
+          cd "$RUNNER_TEMP/roothide-deps"
+          curl -fL --retry 3 'https://roothide.github.io/debfiles/com.opa334.libsandy_1.1.6-4_iphoneos-arm64e.deb' -o sandy.deb
+          curl -fL --retry 3 'https://roothide.github.io/debfiles/com.opa334.altlist_1.0.11_iphoneos-arm64e.deb' -o altlist.deb
+          echo '81a1eeb17480b6ee200f8f4bf815892e6f58cc55f5aea6d7abe899db11da4bb5  sandy.deb' | shasum -a 256 -c
+          echo '7d145977d3fbcd5030564dc429e18f7456c29f92020c36f32e61d4a82418f737  altlist.deb' | shasum -a 256 -c
+          dpkg-deb -x sandy.deb sandy
+          dpkg-deb -x altlist.deb altlist
+          sandy="$(find sandy -name libsandy.dylib -type f -print -quit)"
+          altlist="$(find altlist -name AltList.framework -type d -print -quit)"
+          test -n "$sandy"
+          test -n "$altlist"
+          cp -v "$sandy" "$THEOS/lib/iphone/roothide/"
+          cp -Rv "$altlist" "$THEOS/lib/iphone/roothide/"
+          lipo -info "$THEOS/lib/iphone/roothide/libsandy.dylib"
+          lipo -info "$THEOS/lib/iphone/roothide/AltList.framework/AltList"
+          otool -D "$THEOS/lib/iphone/roothide/libsandy.dylib"
+          otool -D "$THEOS/lib/iphone/roothide/AltList.framework/AltList"
 
       - name: Build GeoShim
         run: |
