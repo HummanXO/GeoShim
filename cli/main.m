@@ -22,6 +22,7 @@ static void usage(void) {
         "\n"
         "usage:\n"
         "  geoshim start -x <lat> -y <lon> [-a <alt>] [options]\n"
+        "  geoshim set -x <lat> -y <lon>       change the coordinate, keep on/off as is\n"
         "  geoshim stop\n"
         "  geoshim fallback <on|off>\n"
         "  geoshim status [--json]\n"
@@ -145,6 +146,51 @@ static int commandStart(NSArray<NSString *> *args) {
     if (!writePrefs(prefs)) return 1;
     printf("geoshim: static at %.6f, %.6f (alt %.1f m)\n",
            coord.latitude, coord.longitude, [prefs[@"Altitude"] doubleValue]);
+    return 0;
+}
+
+// Strict decimal parse: the whole string must be a finite number. Accepts a
+// decimal comma (RU/EU keyboards) when it is the only separator.
+static BOOL parseDegrees(NSString *raw, double *out) {
+    NSString *t = [raw stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+    if (![t containsString:@"."]) t = [t stringByReplacingOccurrencesOfString:@"," withString:@"."];
+    const char *c = t.UTF8String; char *end = NULL;
+    if (!c || !*c) return NO;
+    double v = strtod(c, &end);
+    if (!end || *end != '\0' || !isfinite(v)) return NO;
+    *out = v;
+    return YES;
+}
+
+// `geoshim set -x <lat> -y <lon>`: store a new coordinate without touching
+// Enabled. If spoofing is on, locationd picks it up and bounces itself.
+static int commandSet(NSArray<NSString *> *args) {
+    double lat = NAN, lon = NAN;
+    for (NSUInteger i = 0; i < args.count; i++) {
+        NSString *next = (i + 1 < args.count) ? args[i + 1] : nil;
+        if ([args[i] isEqualToString:@"-x"] && next) {
+            if (!parseDegrees(next, &lat)) { fprintf(stderr, "geoshim: bad latitude '%s'\n", next.UTF8String); return 1; }
+            i++;
+        } else if ([args[i] isEqualToString:@"-y"] && next) {
+            if (!parseDegrees(next, &lon)) { fprintf(stderr, "geoshim: bad longitude '%s'\n", next.UTF8String); return 1; }
+            i++;
+        } else {
+            fprintf(stderr, "geoshim: usage: geoshim set -x <lat> -y <lon>\n");
+            return 1;
+        }
+    }
+    if (isnan(lat) || isnan(lon)) { fprintf(stderr, "geoshim: usage: geoshim set -x <lat> -y <lon>\n"); return 1; }
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+        fprintf(stderr, "geoshim: latitude must be -90..90 and longitude -180..180\n");
+        return 1;
+    }
+    NSMutableDictionary *prefs = readPrefs();
+    prefs[@"Latitude"] = @(lat);
+    prefs[@"Longitude"] = @(lon);
+    prefs[@"Mode"] = @"static";
+    if (!writePrefs(prefs)) return 1;
+    printf("geoshim: coordinate set to %.6f, %.6f (spoofing %s)\n", lat, lon,
+           [prefs[@"Enabled"] boolValue] ? "on" : "off");
     return 0;
 }
 
@@ -337,6 +383,7 @@ int main(int argc, char *argv[]) {
 
         if ([command isEqualToString:@"start"])    return commandStart(args);
         if ([command isEqualToString:@"stop"])     return commandStop();
+        if ([command isEqualToString:@"set"])      return commandSet(args);
         if ([command isEqualToString:@"fallback"]) return commandFallback(args);
         if ([command isEqualToString:@"status"])   return commandStatus(args);
 

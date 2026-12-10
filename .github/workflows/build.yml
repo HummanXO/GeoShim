@@ -3,7 +3,7 @@ name: Build GeoShim RootHide
 on:
   workflow_dispatch:
   push:
-    branches: [master, 'fix/**']
+    branches: [master, 'fix/**', 'feature/**']
 
 jobs:
   build:

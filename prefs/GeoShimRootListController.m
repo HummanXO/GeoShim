@@ -257,6 +257,104 @@ static void gs_settingsPrefsChanged(CFNotificationCenterRef center, void *observ
     return _coordinate ?: @"…";
 }
 
+#pragma mark - Manual coordinate entry (Root.plist `action`)
+
+// Parses one degree value; accepts a decimal comma when it is the only separator.
+static BOOL gs_parseDegrees(NSString *raw, double *out) {
+    NSString *t = [raw stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+    if (![t containsString:@"."]) t = [t stringByReplacingOccurrencesOfString:@"," withString:@"."];
+    if (!t.length) return NO;
+    const char *c = t.UTF8String; char *end = NULL;
+    double v = strtod(c, &end);
+    if (!end || *end != '\0' || !isfinite(v)) return NO;
+    *out = v;
+    return YES;
+}
+
+// A pasted "lat, lon" / "lat lon" / "lat;lon" in one field (as copied from a
+// maps app). Returns NO unless it is exactly two numbers.
+static BOOL gs_parsePair(NSString *raw, double *lat, double *lon) {
+    NSString *t = [raw stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+    NSArray *parts = nil;
+    if ([t containsString:@";"]) parts = [t componentsSeparatedByString:@";"];
+    else if ([t containsString:@"."] && [t containsString:@","]) parts = [t componentsSeparatedByString:@","];
+    else {
+        NSMutableArray *ws = [NSMutableArray array];
+        for (NSString *p in [t componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceCharacterSet])
+            if (p.length) [ws addObject:p];
+        parts = ws;
+    }
+    if (parts.count != 2) return NO;
+    return gs_parseDegrees(parts[0], lat) && gs_parseDegrees(parts[1], lon);
+}
+
+- (void)gs_alert:(NSString *)title message:(NSString *)msg {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:title message:msg
+                                                        preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+- (void)enterCoordinates {
+    NSDictionary *prefs = [NSDictionary dictionaryWithContentsOfFile:GS_PREFS_PATH];
+    NSNumber *curLat = prefs[@"Latitude"], *curLon = prefs[@"Longitude"];
+
+    UIAlertController *a = [UIAlertController
+        alertControllerWithTitle:@"Coordinates"
+                         message:@"Decimal degrees, e.g. 55.75580 and 37.61730. You can also paste \"lat, lon\" into the first field."
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [a addTextFieldWithConfigurationHandler:^(UITextField *f) {
+        f.placeholder = @"Latitude (-90…90)";
+        f.keyboardType = UIKeyboardTypeNumbersAndPunctuation;
+        f.clearButtonMode = UITextFieldViewModeWhileEditing;
+        if ([curLat isKindOfClass:[NSNumber class]]) f.text = [NSString stringWithFormat:@"%.6f", curLat.doubleValue];
+    }];
+    [a addTextFieldWithConfigurationHandler:^(UITextField *f) {
+        f.placeholder = @"Longitude (-180…180)";
+        f.keyboardType = UIKeyboardTypeNumbersAndPunctuation;
+        f.clearButtonMode = UITextFieldViewModeWhileEditing;
+        if ([curLon isKindOfClass:[NSNumber class]]) f.text = [NSString stringWithFormat:@"%.6f", curLon.doubleValue];
+    }];
+    [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    __weak UIAlertController *wa = a;
+    [a addAction:[UIAlertAction actionWithTitle:@"Save" style:UIAlertActionStyleDefault handler:^(UIAlertAction *act) {
+        NSString *t1 = wa.textFields[0].text ?: @"", *t2 = wa.textFields[1].text ?: @"";
+        double lat = NAN, lon = NAN;
+        if (!gs_parsePair(t1, &lat, &lon)) {
+            if (!gs_parseDegrees(t1, &lat) || !gs_parseDegrees(t2, &lon)) {
+                [self gs_alert:@"Invalid coordinates" message:@"Enter two decimal numbers, for example 55.7558 and 37.6173."];
+                return;
+            }
+        }
+        if (lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+            [self gs_alert:@"Out of range" message:@"Latitude must be between -90 and 90, longitude between -180 and 180."];
+            return;
+        }
+        [self gs_saveLatitude:lat longitude:lon];
+    }]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+// Same path as the CLI (verified on roothide): `geoshim set` writes the jbroot
+// plist the daemon reads. Falls back to cfprefsd only if the exec is denied.
+- (void)gs_saveLatitude:(double)lat longitude:(double)lon {
+    NSString *x = [NSString stringWithFormat:@"%.7f", lat];
+    NSString *y = [NSString stringWithFormat:@"%.7f", lon];
+    NSString *out = [self runGeoshim:@[ @"set", @"-x", x, @"-y", y ]];
+    if (out) {
+        NSLog(@"[GeoShim] settings: geoshim set -> %@",
+              [out stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]);
+    } else {
+        CFStringRef domain = (__bridge CFStringRef)kGSDomain;
+        CFPreferencesSetAppValue(CFSTR("Latitude"), (__bridge CFNumberRef)@(lat), domain);
+        CFPreferencesSetAppValue(CFSTR("Longitude"), (__bridge CFNumberRef)@(lon), domain);
+        CFPreferencesSetAppValue(CFSTR("Mode"), CFSTR("static"), domain);
+        CFPreferencesAppSynchronize(domain);
+        notify_post(GS_NOTIFY_NAME);
+    }
+    [self refreshStatus];
+}
+
 #pragma mark - Map picker (Root.plist `action`)
 
 - (void)openMap {
