@@ -5,6 +5,12 @@
 #import <Foundation/Foundation.h>
 #import <CoreLocation/CoreLocation.h>
 
+// Private: lets an entitled, bundle-less tool register with locationd under a
+// system LocationBundle's identity (needs com.apple.locationd.effective_bundle).
+@interface CLLocationManager (GSTestPrivate)
+- (instancetype)initWithEffectiveBundlePath:(NSString *)path;
+@end
+
 @interface T : NSObject <CLLocationManagerDelegate>
 @property CLLocationManager *m; @property CLLocation *expect; @property int n;
 @end
@@ -38,9 +44,10 @@
 
 int main(int argc, char **argv) {
     @autoreleasepool {
-        double secs = 20; CLLocation *expect = nil;
+        double secs = 20; CLLocation *expect = nil; NSString *bundle = nil;
         for (int i = 1; i < argc; i++) {
             if (!strcmp(argv[i], "--seconds") && i + 1 < argc) secs = atof(argv[++i]);
+            else if (!strcmp(argv[i], "--bundle") && i + 1 < argc) bundle = @(argv[++i]);
             else if (!strcmp(argv[i], "--expect") && i + 1 < argc) {
                 double la, lo; if (sscanf(argv[++i], "%lf,%lf", &la, &lo) == 2)
                     expect = [[CLLocation alloc] initWithLatitude:la longitude:lo];
@@ -48,7 +55,8 @@ int main(int argc, char **argv) {
         }
         printf("servicesEnabled=%d\n", [CLLocationManager locationServicesEnabled]);
         T *t = [T new]; t.expect = expect;
-        t.m = [CLLocationManager new]; t.m.delegate = t;
+        t.m = bundle ? [[CLLocationManager alloc] initWithEffectiveBundlePath:bundle] : [CLLocationManager new];
+        t.m.delegate = t;
         t.m.desiredAccuracy = kCLLocationAccuracyBest;
         [t.m startUpdatingLocation];
         [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:secs]];
